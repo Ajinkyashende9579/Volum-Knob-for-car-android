@@ -1,33 +1,32 @@
 package com.android.mycax.floatingvolume.utils;
 
-import android.animation.LayoutTransition;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
-import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.media.AudioManager;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.os.Build;
-import android.os.CountDownTimer;
+import android.os.SystemClock;
 import android.preference.PreferenceManager;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.view.animation.Animation;
-import android.view.animation.AnimationUtils;
 import android.view.animation.OvershootInterpolator;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.SeekBar;
 
 import androidx.cardview.widget.CardView;
 
@@ -35,70 +34,76 @@ import com.android.mycax.floatingvolume.R;
 import com.android.mycax.floatingvolume.audio.AudioVolumeObserver;
 import com.android.mycax.floatingvolume.interfaces.OnAudioVolumeChangedListener;
 import com.android.mycax.floatingvolume.interfaces.OnExpandedVolumeDialogClosed;
+import com.android.mycax.floatingvolume.services.MediaSessionAccessService;
+import com.android.mycax.floatingvolume.views.VolumeKnobView;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
-
-import mehdi.sakout.fancybuttons.FancyButton;
 
 import static android.content.Context.WINDOW_SERVICE;
 
-public class ExpandedVolumeDialog implements View.OnClickListener, SeekBar.OnSeekBarChangeListener, OnAudioVolumeChangedListener {
+public class ExpandedVolumeDialog implements OnAudioVolumeChangedListener {
 
-    private WindowManager mWindowManager;
-    private View mFloatingWidgetView;
-    private ImageView change_ringer_mode, ImageToAnimate, ImageStreamShared;
-    private FancyButton change_ringer_mode_fancy;
-    private AudioManager audioManager;
-    private AudioVolumeObserver mAudioVolumeObserverMedia;
-    private AudioVolumeObserver mAudioVolumeObserverVoiceCall;
-    private AudioVolumeObserver mAudioVolumeObserverRinger;
-    private AudioVolumeObserver mAudioVolumeObserverAlarm;
-    private AudioVolumeObserver mAudioVolumeObserverNotification;
-    private BroadcastReceiver ringerModeReceiver;
-    private SeekBar mediaControl;
-    private SeekBar ringerControl;
-    private SeekBar alarmControl;
-    private SeekBar voiceCallControl;
-    private SeekBar notificationControl;
-    private boolean isDisableStaticUiEnabled, isUseLastPosition, isExpanded, showModeSwitch;
-    private int x_init_cord;
-    private int y_init_cord;
-    private int x_init_margin;
-    private int y_init_margin;
-    private int style, currentSeekbarVisible, seekbarCounter, dialogTimeoutMS;
-    private List enabledSeekbarRotators;
-    private final Point szWindow = new Point();
-    private SharedPreferences.Editor editor;
-    private SharedPreferences sharedPref;
-    private Set<String> seekbarSelections;
-    private Animation fab_open_0_to_1;
-    private Context context;
-    private OnExpandedVolumeDialogClosed onExpandedVolumeDialogClosed;
-    private TimeInterpolator mMoveEdgeInterpolator;
-    private CountDownTimer closeViewTimer = null;
     private static int OVERLAY_TYPE;
+    private static final int THREE_FINGER_COUNT = 3;
+    private static final int FOUR_FINGER_COUNT = 4;
+    private static final float FULL_SCREEN_SWIPE_THRESHOLD_DP = 28f;
+    private static final float FULL_SCREEN_TAP_SLOP_DP = 20f;
+    private static final float FULL_SCREEN_VOLUME_STEP_DP = 18f;
+    private static final float FULL_SCREEN_SEEK_START_DP = 90f;
+    private static final float FULL_SCREEN_SEEK_STEP_DP = 42f;
+    private static final long SEEK_STEP_MS = 10000L;
+    private static final long FULL_SCREEN_HOLD_DRAG_DELAY_MS = 500L;
 
     static {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            for (String androidArch : Build.SUPPORTED_ABIS) {
-                switch (androidArch) {
-                    case Constants.X86_64:
-                    case Constants.ARM64_V8A:
-                        OVERLAY_TYPE = WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
-                        break;
-                    case Constants.X86:
-                    case Constants.ARMEABI_V7A:
-                        OVERLAY_TYPE = WindowManager.LayoutParams.TYPE_PRIORITY_PHONE;
-                        break;
-                }
-            }
+            OVERLAY_TYPE = WindowManager.LayoutParams.TYPE_PRIORITY_PHONE;
         } else {
             OVERLAY_TYPE = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
         }
     }
+
+    private final Context context;
+    private final Point szWindow = new Point();
+
+    private WindowManager mWindowManager;
+    private View mFloatingWidgetView;
+    private View knobContainer;
+    private AudioManager audioManager;
+    private AudioVolumeObserver mAudioVolumeObserverMedia;
+    private VolumeKnobView volumeKnobView;
+    private SharedPreferences sharedPref;
+    private SharedPreferences.Editor editor;
+    private OnExpandedVolumeDialogClosed onExpandedVolumeDialogClosed;
+    private TimeInterpolator mMoveEdgeInterpolator;
+    private boolean isDisableStaticUiEnabled;
+    private boolean isUseLastPosition;
+    private boolean isDockKnobBottomRight;
+    private boolean isExpanded;
+    private int x_init_cord;
+    private int y_init_cord;
+    private int x_init_margin;
+    private int y_init_margin;
+    private int lastAudibleVolume = 1;
+    private float fullScreenGestureStartX;
+    private float fullScreenGestureStartY;
+    private float fullScreenSwipeThreshold;
+    private float fullScreenTapSlop;
+    private float fullScreenVolumeStepDistance;
+    private float fullScreenSeekStartDistance;
+    private float fullScreenSeekStepDistance;
+    private float fullScreenGestureMaxMovement;
+    private float fullScreenGestureLastDeltaX;
+    private float fullScreenGestureLastDeltaY;
+    private int fullScreenGestureStartVolume;
+    private int fullScreenSeekSteps;
+    private int fullScreenActiveSeekKeyCode;
+    private int fullScreenGesturePointerCount;
+    private long fullScreenGestureStartTime;
+    private boolean fullScreenGesture;
+    private boolean fullScreenGestureHandled;
+    private boolean fullScreenVolumeGesture;
+    private boolean fullScreenSeekGesture;
 
     public ExpandedVolumeDialog(Context context) {
         this.context = context;
@@ -109,632 +114,689 @@ public class ExpandedVolumeDialog implements View.OnClickListener, SeekBar.OnSee
     }
 
     public void expandView(LayoutInflater inflater, DisplayMetrics displayMetrics) {
-        fab_open_0_to_1 = AnimationUtils.loadAnimation(context, R.anim.fab_open_0_to_1);
         mMoveEdgeInterpolator = new OvershootInterpolator(Constants.MOVE_TO_EDGE_OVERSHOOT_TENSION);
         AppUtils appUtils = new AppUtils(context);
         sharedPref = PreferenceManager.getDefaultSharedPreferences(context);
         isUseLastPosition = sharedPref.getBoolean(Constants.PREF_SAVE_LAST_POSITION, false);
         mWindowManager = (WindowManager) context.getSystemService(WINDOW_SERVICE);
         audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-
         isDisableStaticUiEnabled = sharedPref.getBoolean(Constants.PREF_DISABLE_FIXED_UI, false);
-        showModeSwitch = sharedPref.getBoolean(Constants.PREF_SHOW_MODE_SWITCH, true);
-        seekbarSelections = sharedPref.getStringSet(Constants.PREF_ITEMS_TO_SHOW, null);
-        int theme = Integer.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_THEME_VALUE, "1")));
+        isDockKnobBottomRight = sharedPref.getBoolean(Constants.PREF_DOCK_KNOB_BOTTOM_RIGHT, false);
+        fullScreenSwipeThreshold = FULL_SCREEN_SWIPE_THRESHOLD_DP * context.getResources().getDisplayMetrics().density;
+        fullScreenTapSlop = FULL_SCREEN_TAP_SLOP_DP * context.getResources().getDisplayMetrics().density;
+        fullScreenVolumeStepDistance = FULL_SCREEN_VOLUME_STEP_DP * context.getResources().getDisplayMetrics().density;
+        fullScreenSeekStartDistance = FULL_SCREEN_SEEK_START_DP * context.getResources().getDisplayMetrics().density;
+        fullScreenSeekStepDistance = FULL_SCREEN_SEEK_STEP_DP * context.getResources().getDisplayMetrics().density;
 
+        int theme = Integer.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_THEME_VALUE, "1")));
         switch (theme) {
             case Constants.THEME_LIGHT:
                 context.getTheme().applyStyle(R.style.AppTheme, true);
-                context.getTheme().applyStyle(R.style.SeekbarTheme_LightGreySeekbar, true);
                 break;
             case Constants.THEME_DARK:
                 context.getTheme().applyStyle(R.style.AppTheme_Dark, true);
-                context.getTheme().applyStyle(R.style.SeekbarTheme_DarkGreySeekbar, true);
                 break;
             case Constants.THEME_CUSTOM:
                 context.getTheme().applyStyle(appUtils.getDrawableColor(), true);
                 context.getTheme().applyStyle(appUtils.getAccentColor(), true);
                 context.getTheme().applyStyle(appUtils.getDialogColor(), true);
-                context.getTheme().applyStyle(appUtils.getSeekbarTintColor(), true);
                 break;
-
+            default:
+                break;
         }
 
         addFloatingWidgetView(inflater, displayMetrics);
-        implementTouchListenerToFloatingWidgetView();
-
+        implementTouchListeners();
         implementVolumeFeatures();
 
         isExpanded = true;
-        dialogTimeoutMS = Integer.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_DIALOG_TIMEOUT, "1")));
-        startTimer(dialogTimeoutMS);
     }
 
     @SuppressLint("InflateParams")
     private void addFloatingWidgetView(LayoutInflater inflater, DisplayMetrics displayMetrics) {
         getWindowManagerDefaultDisplay();
-        mFloatingWidgetView = inflater.inflate(getDialogLayout(), null, false);
-        ((ViewGroup) mFloatingWidgetView.findViewById(R.id.root_container)).getLayoutTransition()
-                .enableTransitionType(LayoutTransition.CHANGING);
-
-        final WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+        mFloatingWidgetView = inflater.inflate(R.layout.floating_layout_knob, null, false);
+        knobContainer = mFloatingWidgetView.findViewById(R.id.knob_container);
+        applyKnobSize();
+        applyKnobOpacity();
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 OVERLAY_TYPE,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT);
-        if (isDisableStaticUiEnabled) {
+
+        if (isDockKnobBottomRight) {
+            params.gravity = Gravity.TOP | Gravity.START;
+            setDockedBottomRightPosition();
+        } else if (isDisableStaticUiEnabled) {
             params.gravity = Gravity.TOP | Gravity.START;
             if (isUseLastPosition) {
-                params.x = sharedPref.getInt(Constants.PREF_KEY_LAST_POSITION_X_EXPANDED, 0);
-                params.y = sharedPref.getInt(Constants.PREF_KEY_LAST_POSITION_Y_EXPANDED, 0);
+                setMovableKnobPosition(
+                        sharedPref.getInt(Constants.PREF_KEY_LAST_POSITION_X_EXPANDED, 0),
+                        sharedPref.getInt(Constants.PREF_KEY_LAST_POSITION_Y_EXPANDED, 0));
             } else {
-                int height = displayMetrics.heightPixels;
-                params.x = displayMetrics.widthPixels - mFloatingWidgetView.getWidth();
-                params.y = (height / 4);
+                int knobSize = Integer.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_KNOB_SIZE, "232")));
+                setMovableKnobPosition(
+                        Math.max(0, displayMetrics.widthPixels - dpToPx(knobSize + 28)),
+                        Math.max(0, displayMetrics.heightPixels - dpToPx(knobSize + 88)));
             }
         } else {
-            params.gravity = getDialogPosition();
-            params.x = 0;
-            params.y = 0;
+            params.gravity = Gravity.TOP | Gravity.START;
+            setFixedKnobPosition();
         }
-        params.windowAnimations = android.R.style.Animation_Translucent;
 
+        params.windowAnimations = android.R.style.Animation_Translucent;
         mWindowManager.addView(mFloatingWidgetView, params);
     }
 
     private void implementVolumeFeatures() {
-
-        mediaControl = mFloatingWidgetView.findViewById(R.id.SeekBarMedia);
-        mAudioVolumeObserverMedia = new AudioVolumeObserver(context);
-        ringerControl = mFloatingWidgetView.findViewById(R.id.SeekBarRinger);
-        mAudioVolumeObserverRinger = new AudioVolumeObserver(context);
-        alarmControl = mFloatingWidgetView.findViewById(R.id.SeekBarAlarm);
-        mAudioVolumeObserverAlarm = new AudioVolumeObserver(context);
-        mAudioVolumeObserverVoiceCall = new AudioVolumeObserver(context);
-        voiceCallControl = mFloatingWidgetView.findViewById(R.id.SeekBarVoiceCall);
-        mAudioVolumeObserverNotification = new AudioVolumeObserver(context);
-        notificationControl = mFloatingWidgetView.findViewById(R.id.SeekBarNotification);
-
-        seekbarData(mediaControl, AudioManager.STREAM_MUSIC, mAudioVolumeObserverMedia);
-        seekbarData(ringerControl, AudioManager.STREAM_RING, mAudioVolumeObserverRinger);
-        seekbarData(alarmControl, AudioManager.STREAM_ALARM, mAudioVolumeObserverAlarm);
-        seekbarData(voiceCallControl, AudioManager.STREAM_VOICE_CALL, mAudioVolumeObserverVoiceCall);
-        seekbarData(notificationControl, AudioManager.STREAM_NOTIFICATION, mAudioVolumeObserverNotification);
-
-        if (style == Constants.STYLE_P) {
-            enabledSeekbarRotators = new ArrayList();
-            if (seekbarSelections.contains(Constants.SEEKBAR_MEDIA))
-                //noinspection unchecked
-                enabledSeekbarRotators.add(R.id.SeekBarRotatorMedia);
-            if (seekbarSelections.contains(Constants.SEEKBAR_RINGER))
-                //noinspection unchecked
-                enabledSeekbarRotators.add(R.id.SeekBarRotatorRinger);
-            if (seekbarSelections.contains(Constants.SEEKBAR_ALARM))
-                //noinspection unchecked
-                enabledSeekbarRotators.add(R.id.SeekBarRotatorAlarm);
-            if (seekbarSelections.contains(Constants.SEEKBAR_NOTICIATION))
-                //noinspection unchecked
-                enabledSeekbarRotators.add(R.id.SeekBarRotatorNotification);
-            if (seekbarSelections.contains(Constants.SEEKBAR_VOICE_CALL))
-                //noinspection unchecked
-                enabledSeekbarRotators.add(R.id.SeekBarRotatorVoiceCall);
-            if (seekbarSelections.isEmpty()) //noinspection unchecked
-                enabledSeekbarRotators.add(R.id.SeekBarRotatorMedia);
-            currentSeekbarVisible = (int) enabledSeekbarRotators.get(0);
-            ImageStreamShared = mFloatingWidgetView.findViewById(R.id.ImageStreamShared);
-            ImageStreamShared.setOnClickListener(this);
-            mFloatingWidgetView.findViewById(R.id.ImageSwitchStream).setOnClickListener(this);
-            seekbarPStyleVisibility(currentSeekbarVisible);
-
-            ringerModeReciverSetup(Constants.RINGER_STYLE_IMAGE);
-
-        } else {
-
-            seekbarNormalVisibility(Constants.SEEKBAR_ALARM, R.id.ImageAlarm, R.id.linearLayoutAlarm);
-            seekbarNormalVisibility(Constants.SEEKBAR_MEDIA, R.id.ImageMedia, R.id.linearLayoutMedia);
-            seekbarNormalVisibility(Constants.SEEKBAR_RINGER, R.id.ImageRinger, R.id.linearLayoutRinger);
-            seekbarNormalVisibility(Constants.SEEKBAR_VOICE_CALL, R.id.ImageVoiceCall, R.id.linearLayoutVoiceCall);
-            seekbarNormalVisibility(Constants.SEEKBAR_NOTICIATION, R.id.ImageNotification, R.id.linearLayoutNotification);
-            if (style == Constants.STYLE_SLIM) ringerModeReciverSetup(Constants.RINGER_STYLE_IMAGE);
-            else ringerModeReciverSetup(Constants.RINGER_STYLE_FANCY);
+        volumeKnobView = mFloatingWidgetView.findViewById(R.id.volumeKnob);
+        volumeKnobView.setMax(Objects.requireNonNull(audioManager).getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        int currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+        if (currentVolume > 0) {
+            lastAudibleVolume = currentVolume;
         }
-    }
+        volumeKnobView.setProgress(currentVolume);
+        volumeKnobView.setOnVolumeChangeListener(new VolumeKnobView.OnVolumeChangeListener() {
+            @Override
+            public void onStartTrackingTouch() { }
 
-    private void ringerModeReciverSetup(final int ringerModeChangeStyle) {
-        if (showModeSwitch) {
-            switch (ringerModeChangeStyle) {
-                case Constants.RINGER_STYLE_IMAGE:
-                    change_ringer_mode = mFloatingWidgetView.findViewById(R.id.imageViewModeSwitch);
-                    break;
-                case Constants.RINGER_STYLE_FANCY:
-                    change_ringer_mode_fancy = mFloatingWidgetView.findViewById(R.id.imageViewModeSwitchFancy);
-                    break;
-            }
-
-            ringerModeReceiver = new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context context, Intent intent) {
-                    switch (ringerModeChangeStyle) {
-                        case Constants.RINGER_STYLE_IMAGE:
-                            change_ringer_mode.setImageResource(getCurrentRingerModeDrawable());
-                            change_ringer_mode.startAnimation(fab_open_0_to_1);
-                            break;
-                        case Constants.RINGER_STYLE_FANCY:
-                            change_ringer_mode_fancy.setIconResource(context.getDrawable(getCurrentRingerModeDrawable()));
-                            change_ringer_mode_fancy.setText(getCurrentRingerModeText());
-                            change_ringer_mode_fancy.startAnimation(fab_open_0_to_1);
-                            break;
+            @Override
+            public void onProgressChanged(int progress, boolean fromUser) {
+                if (fromUser) {
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0);
+                    if (progress > 0) {
+                        lastAudibleVolume = progress;
                     }
                 }
-            };
-            final IntentFilter filterRingerChanged = new IntentFilter(
-                    AudioManager.RINGER_MODE_CHANGED_ACTION);
-            context.registerReceiver(ringerModeReceiver, filterRingerChanged);
-            switch (ringerModeChangeStyle) {
-                case Constants.RINGER_STYLE_IMAGE:
-                    change_ringer_mode.setOnClickListener(this);
-                    break;
-                case Constants.RINGER_STYLE_FANCY:
-                    change_ringer_mode_fancy.setOnClickListener(this);
-                    break;
             }
-        } else {
-            if (style == Constants.STYLE_SLIM) {
-                change_ringer_mode = mFloatingWidgetView.findViewById(R.id.imageViewModeSwitch);
-                change_ringer_mode.setVisibility(View.GONE);
-            } else {
-                CardView cardModeSwitch = mFloatingWidgetView.findViewById(R.id.cardModeSwitch);
-                cardModeSwitch.setVisibility(View.GONE);
+
+            @Override
+            public void onStopTrackingTouch() { }
+
+            @Override
+            public void onCenterButtonClick() {
+                dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
             }
-        }
-    }
 
-    private void seekbarData(SeekBar seekBar, int streamType, AudioVolumeObserver audioVolumeObserver) {
-        seekBar.setMax(Objects.requireNonNull(audioManager).getStreamMaxVolume(streamType));
-        seekBar.setProgress(audioManager.getStreamVolume(streamType));
-        seekBar.setOnSeekBarChangeListener(this);
-        audioVolumeObserver.register(streamType, this);
-    }
-
-    private void seekbarNormalVisibility(String enabled, int imageView, int linearLayout) {
-        if (seekbarSelections.contains(enabled)) {
-            mFloatingWidgetView.findViewById(imageView).setOnClickListener(this);
-        } else {
-            mFloatingWidgetView.findViewById(linearLayout).setVisibility(View.GONE);
-        }
-    }
-
-    private void seekbarPStyleVisibility(int seekbarRotator) {
-        mFloatingWidgetView.findViewById(R.id.SeekBarRotatorAlarm).setVisibility(seekbarRotator == R.id.SeekBarRotatorAlarm ? View.VISIBLE : View.GONE);
-        mFloatingWidgetView.findViewById(R.id.SeekBarRotatorVoiceCall).setVisibility(seekbarRotator == R.id.SeekBarRotatorVoiceCall ? View.VISIBLE : View.GONE);
-        mFloatingWidgetView.findViewById(R.id.SeekBarRotatorRinger).setVisibility(seekbarRotator == R.id.SeekBarRotatorRinger ? View.VISIBLE : View.GONE);
-        mFloatingWidgetView.findViewById(R.id.SeekBarRotatorNotification).setVisibility(seekbarRotator == R.id.SeekBarRotatorNotification ? View.VISIBLE : View.GONE);
-        mFloatingWidgetView.findViewById(R.id.SeekBarRotatorMedia).setVisibility(seekbarRotator == R.id.SeekBarRotatorMedia ? View.VISIBLE : View.GONE);
-        ImageStreamShared.setImageResource(setSeekbarImage(seekbarRotator));
-        ImageStreamShared.startAnimation(fab_open_0_to_1);
-        ImageStreamShared.setOnClickListener(this);
-
-    }
-
-    private void nextStreamPStyle() {
-        setNextStreamCounter();
-        setNextStreamVisibility();
-    }
-
-    private void setNextStreamCounter() {
-        if (seekbarCounter < enabledSeekbarRotators.size() - 1 && seekbarCounter >= 0)
-            seekbarCounter++;
-        else seekbarCounter = 0;
-    }
-
-    private void setNextStreamVisibility() {
-        currentSeekbarVisible = (int) enabledSeekbarRotators.get(seekbarCounter);
-        seekbarPStyleVisibility(currentSeekbarVisible);
-        Animation fab_1_13 = AnimationUtils.loadAnimation(context, R.anim.fab_open_1_to_13);
-        Animation fab_13_1 = AnimationUtils.loadAnimation(context, R.anim.fab_close_13_to_1);
-        ImageView imageView = mFloatingWidgetView.findViewById(R.id.ImageSwitchStream);
-        imageView.startAnimation(fab_1_13);
-        imageView.startAnimation(fab_13_1);
-    }
-
-    @Override
-    public void onStopTrackingTouch(SeekBar arg0) {
-        Animation animation = AnimationUtils.loadAnimation(context, R.anim.fab_close_13_to_1);
-        if (style != Constants.STYLE_P) {
-            switch (arg0.getId()) {
-                case R.id.SeekBarMedia:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageMedia);
-                    break;
-                case R.id.SeekBarRinger:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageRinger);
-                    break;
-                case R.id.SeekBarAlarm:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageAlarm);
-                    break;
-                case R.id.SeekBarVoiceCall:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageVoiceCall);
-                    break;
-                case R.id.SeekBarNotification:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageNotification);
-                    break;
+            @Override
+            public void onThreeFingerSwipeUp() {
+                if (isGestureEnabled(Constants.PREF_GESTURE_VOLUME_UP)) {
+                    adjustVolumeByStep(1);
+                }
             }
-        } else ImageToAnimate = ImageStreamShared;
-        ImageToAnimate.startAnimation(animation);
-        startTimer(dialogTimeoutMS);
-    }
 
-    @Override
-    public void onStartTrackingTouch(SeekBar arg0) {
-        Animation animation = AnimationUtils.loadAnimation(context, R.anim.fab_open_1_to_13);
-        if (style != Constants.STYLE_P) {
-            switch (arg0.getId()) {
-                case R.id.SeekBarMedia:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageMedia);
-                    break;
-                case R.id.SeekBarRinger:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageRinger);
-                    break;
-                case R.id.SeekBarAlarm:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageAlarm);
-                    break;
-                case R.id.SeekBarVoiceCall:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageVoiceCall);
-                    break;
-                case R.id.SeekBarNotification:
-                    ImageToAnimate = mFloatingWidgetView.findViewById(R.id.ImageNotification);
-                    break;
+            @Override
+            public void onThreeFingerSwipeDown() {
+                if (isGestureEnabled(Constants.PREF_GESTURE_VOLUME_DOWN)) {
+                    adjustVolumeByStep(-1);
+                }
             }
-        } else ImageToAnimate = ImageStreamShared;
-        ImageToAnimate.startAnimation(animation);
-        cancelTimer();
+
+            @Override
+            public void onThreeFingerSwipeLeft() {
+                if (isGestureEnabled(Constants.PREF_GESTURE_PREVIOUS_TRACK)) {
+                    dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+                }
+            }
+
+            @Override
+            public void onThreeFingerSwipeRight() {
+                if (isGestureEnabled(Constants.PREF_GESTURE_NEXT_TRACK)) {
+                    dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT);
+                }
+            }
+        });
+
+        mAudioVolumeObserverMedia = new AudioVolumeObserver(context);
+        mAudioVolumeObserverMedia.register(AudioManager.STREAM_MUSIC, this);
+
+        ImageView buttonClose = mFloatingWidgetView.findViewById(R.id.buttonClose);
+        buttonClose.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeExpandedView();
+            }
+        });
     }
 
-    @Override
-    public void onProgressChanged(SeekBar arg0, int arg1, boolean arg2) {
-        switch (arg0.getId()) {
-            case R.id.SeekBarMedia:
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, arg1, 0);
-                break;
-            case R.id.SeekBarRinger:
-                audioManager.setStreamVolume(AudioManager.STREAM_RING, arg1, 0);
-                break;
-            case R.id.SeekBarAlarm:
-                audioManager.setStreamVolume(AudioManager.STREAM_ALARM, arg1, 0);
-                break;
-            case R.id.SeekBarVoiceCall:
-                audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, arg1, 0);
-                break;
-            case R.id.SeekBarNotification:
-                audioManager.setStreamVolume(AudioManager.STREAM_NOTIFICATION, arg1, 0);
-        }
+    private void implementTouchListeners() {
+        mFloatingWidgetView.findViewById(R.id.root_container).setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        fullScreenGesture = false;
+                        fullScreenGestureHandled = false;
+                        fullScreenVolumeGesture = false;
+                        fullScreenSeekGesture = false;
+                        fullScreenGesturePointerCount = 0;
+                        return true;
+                    case MotionEvent.ACTION_POINTER_DOWN:
+                        if (event.getPointerCount() >= FOUR_FINGER_COUNT) {
+                            startFullScreenGesture(event, FOUR_FINGER_COUNT);
+                        } else if (event.getPointerCount() >= THREE_FINGER_COUNT) {
+                            startFullScreenGesture(event);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (fullScreenGesture) {
+                            handleFullScreenGestureMove(event);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_POINTER_UP:
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        finishFullScreenGesture();
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+
+        View dragHandle = mFloatingWidgetView.findViewById(R.id.drag_handle);
+        dragHandle.setVisibility(isDisableStaticUiEnabled && !isDockKnobBottomRight ? View.VISIBLE : View.GONE);
+        dragHandle.setOnTouchListener(new View.OnTouchListener() {
+            @SuppressLint("ClickableViewAccessibility")
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (!isDisableStaticUiEnabled || isDockKnobBottomRight) {
+                    return false;
+                }
+
+                int x_cord = (int) event.getRawX();
+                int y_cord = (int) event.getRawY();
+
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        x_init_cord = x_cord;
+                        y_init_cord = y_cord;
+                        x_init_margin = Math.round(knobContainer.getTranslationX());
+                        y_init_margin = Math.round(knobContainer.getTranslationY());
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        int x_diff = x_cord - x_init_cord;
+                        int y_diff = y_cord - y_init_cord;
+                        int finalXDestination = clampKnobX(x_init_margin + x_diff);
+                        int finalYDestination = clampKnobY(y_init_margin + y_diff);
+                        setMovableKnobPosition(finalXDestination, finalYDestination);
+                        saveExpandedPosition(finalXDestination, finalYDestination);
+                        if (Math.abs(x_diff) >= 5 || Math.abs(y_diff) >= 5) {
+                            resetPosition(x_cord);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        int xDestination = clampKnobX(x_init_margin + (x_cord - x_init_cord));
+                        int currentY = clampKnobY(y_init_margin + (y_cord - y_init_cord));
+                        setMovableKnobPosition(xDestination, currentY);
+                        saveExpandedPosition(xDestination, currentY);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
     }
 
     @Override
     public void onAudioVolumeChanged(AudioVolumeObserver audioVolumeObserver) {
-        if (audioVolumeObserver.equals(mAudioVolumeObserverRinger))
-            ringerControl.setProgress(audioManager.getStreamVolume(AudioManager.STREAM_RING));
-        else if (audioVolumeObserver.equals(mAudioVolumeObserverMedia))
-            mediaControl.setProgress(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC));
-        else if (audioVolumeObserver.equals(mAudioVolumeObserverVoiceCall))
-            voiceCallControl.setProgress(audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL));
-        else if (audioVolumeObserver.equals(mAudioVolumeObserverAlarm))
-            alarmControl.setProgress(audioManager.getStreamVolume(AudioManager.STREAM_ALARM));
-        else if (audioVolumeObserver.equals(mAudioVolumeObserverNotification))
-            notificationControl.setProgress(audioManager.getStreamVolume(AudioManager.STREAM_NOTIFICATION));
-    }
-
-    private void setNewRingerMode() {
-        int ringerMode = audioManager.getRingerMode();
-        switch (ringerMode) {
-            case AudioManager.RINGER_MODE_NORMAL:
-                audioManager.setRingerMode(AudioManager.RINGER_MODE_VIBRATE);
-                break;
-            case AudioManager.RINGER_MODE_VIBRATE:
-                audioManager.setRingerMode(AudioManager.RINGER_MODE_SILENT);
-                break;
-            case AudioManager.RINGER_MODE_SILENT:
-                audioManager.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
-                break;
+        if (audioVolumeObserver.equals(mAudioVolumeObserverMedia) && volumeKnobView != null && audioManager != null) {
+            int currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (currentVolume > 0) {
+                lastAudibleVolume = currentVolume;
+            }
+            volumeKnobView.setProgress(currentVolume);
         }
-    }
-
-    private void handleImageClick(int imageViewId, int streamType) {
-        if (audioManager.getStreamVolume(streamType) == 0) {
-            audioManager.setStreamVolume(streamType, 1, 0);
-        } else {
-            audioManager.setStreamVolume(streamType, 0, 0);
-        }
-        Animation fab_1_13 = AnimationUtils.loadAnimation(context, R.anim.fab_open_1_to_13);
-        Animation fab_13_1 = AnimationUtils.loadAnimation(context, R.anim.fab_close_13_to_1);
-        ImageView imageView = mFloatingWidgetView.findViewById(imageViewId);
-        imageView.startAnimation(fab_1_13);
-        imageView.startAnimation(fab_13_1);
-    }
-
-    @Override
-    public void onClick(View v) {
-        switch (v.getId()) {
-            case R.id.ImageSwitchStream:
-                nextStreamPStyle();
-                break;
-            case R.id.imageViewModeSwitch:
-            case R.id.imageViewModeSwitchFancy:
-                setNewRingerMode();
-                break;
-            case R.id.ImageRinger:
-                handleImageClick(R.id.ImageRinger, AudioManager.STREAM_RING);
-                break;
-            case R.id.ImageMedia:
-                handleImageClick(R.id.ImageMedia, AudioManager.STREAM_MUSIC);
-                break;
-            case R.id.ImageAlarm:
-                handleImageClick(R.id.ImageAlarm, AudioManager.STREAM_ALARM);
-                break;
-            case R.id.ImageVoiceCall:
-                handleImageClick(R.id.ImageVoiceCall, AudioManager.STREAM_VOICE_CALL);
-                break;
-            case R.id.ImageNotification:
-                handleImageClick(R.id.ImageNotification, AudioManager.STREAM_NOTIFICATION);
-                break;
-            case R.id.ImageStreamShared:
-                handleImageClick(R.id.ImageStreamShared, getDisplaySeekbarStream(currentSeekbarVisible));
-                break;
-        }
-        cancelTimer();
-        startTimer(dialogTimeoutMS);
     }
 
     public void removeExpandedView() {
-        if (mFloatingWidgetView != null) {
+        if (mFloatingWidgetView != null && mWindowManager != null) {
             mWindowManager.removeView(mFloatingWidgetView);
             mFloatingWidgetView = null;
+        }
+    }
+
+    public void onConfigurationChanged(Configuration newConfig) {
+        if (mFloatingWidgetView == null || mWindowManager == null) {
+            return;
+        }
+
+        getWindowManagerDefaultDisplay();
+        if (isDockKnobBottomRight) {
+            setDockedBottomRightPosition();
+        } else if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            setMovableKnobPosition(
+                    clampKnobX(Math.round(knobContainer.getTranslationX())),
+                    clampKnobY(Math.round(knobContainer.getTranslationY())));
+        } else if (newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
+            setMovableKnobPosition(
+                    clampKnobX(Math.round(knobContainer.getTranslationX())),
+                    clampKnobY(Math.round(knobContainer.getTranslationY())));
         }
     }
 
     private void closeExpandedView() {
         isExpanded = false;
         removeExpandedView();
-        cancelTimer();
-        if (showModeSwitch) context.unregisterReceiver(ringerModeReceiver);
-        mAudioVolumeObserverMedia.unregister();
-        mAudioVolumeObserverRinger.unregister();
-        mAudioVolumeObserverAlarm.unregister();
-        mAudioVolumeObserverVoiceCall.unregister();
-        mAudioVolumeObserverNotification.unregister();
-        mAudioVolumeObserverVoiceCall.unregister();
-        onExpandedVolumeDialogClosed.notifyExpandedVolumeDialogClosed();
-    }
-
-    private void implementTouchListenerToFloatingWidgetView() {
-        mFloatingWidgetView.findViewById(R.id.root_container).setOnTouchListener(new View.OnTouchListener() {
-            @SuppressLint("ClickableViewAccessibility")
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                WindowManager.LayoutParams layoutParams = (WindowManager.LayoutParams) mFloatingWidgetView.getLayoutParams();
-
-                int x_cord = (int) event.getRawX();
-                int y_cord = (int) event.getRawY();
-
-                int x_cord_Destination, y_cord_Destination;
-
-                if (isDisableStaticUiEnabled) {
-                    switch (event.getAction()) {
-                        case MotionEvent.ACTION_DOWN:
-
-                            x_init_cord = x_cord;
-                            y_init_cord = y_cord;
-
-                            x_init_margin = layoutParams.x;
-                            y_init_margin = layoutParams.y;
-
-                            return true;
-                        case MotionEvent.ACTION_UP:
-                            boolean isClicked = false;
-                            int x_diff = x_cord - x_init_cord;
-                            int y_diff = y_cord - y_init_cord;
-
-                            if (Math.abs(x_diff) < 5 && Math.abs(y_diff) < 5) isClicked = true;
-
-                            y_cord_Destination = y_init_margin + y_diff;
-
-                            int barHeight = getStatusBarHeight();
-                            if (y_cord_Destination < 0) y_cord_Destination = 0;
-                            else if (y_cord_Destination + (mFloatingWidgetView.getHeight() + barHeight) > szWindow.y) {
-                                y_cord_Destination = szWindow.y - (mFloatingWidgetView.getHeight() + barHeight);
-                            }
-
-                            layoutParams.y = y_cord_Destination;
-
-                            if (!isClicked) resetPosition(x_cord);
-
-                            cancelTimer();
-                            startTimer(dialogTimeoutMS);
-
-                            return true;
-                        case MotionEvent.ACTION_MOVE:
-                            int x_diff_move = x_cord - x_init_cord;
-                            int y_diff_move = y_cord - y_init_cord;
-
-                            x_cord_Destination = x_init_margin + x_diff_move;
-                            y_cord_Destination = y_init_margin + y_diff_move;
-
-                            layoutParams.x = x_cord_Destination;
-                            layoutParams.y = y_cord_Destination;
-
-                            mWindowManager.updateViewLayout(mFloatingWidgetView, layoutParams);
-                            editor = PreferenceManager.getDefaultSharedPreferences(context).edit();
-                            editor.putInt(Constants.PREF_KEY_LAST_POSITION_X_EXPANDED, layoutParams.x);
-                            editor.putInt(Constants.PREF_KEY_LAST_POSITION_Y_EXPANDED, layoutParams.y);
-                            editor.apply();
-                            return true;
-                    }
-                }
-                if (event.getAction() == MotionEvent.ACTION_UP) {
-                    cancelTimer();
-                    startTimer(dialogTimeoutMS);
-                    return true;
-                }
-                if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
-                    closeExpandedView();
-                    return true;
-                }
-                return false;
-            }
-        });
+        if (mAudioVolumeObserverMedia != null) {
+            mAudioVolumeObserverMedia.unregister();
+            mAudioVolumeObserverMedia = null;
+        }
+        if (onExpandedVolumeDialogClosed != null) {
+            onExpandedVolumeDialogClosed.notifyExpandedVolumeDialogClosed();
+        }
     }
 
     private void resetPosition(int x_cord_now) {
-        if (x_cord_now <= szWindow.x / 2) moveToEdge(x_cord_now, 0);
-        else moveToEdge(x_cord_now, szWindow.x - mFloatingWidgetView.getWidth());
+        if (x_cord_now <= szWindow.x / 2) {
+            moveToEdge(x_cord_now, 0);
+        } else {
+            moveToEdge(x_cord_now, getMaxKnobX());
+        }
     }
 
     private void moveToEdge(int currentX, int goalPositionX) {
-
-        final WindowManager.LayoutParams mParams = (WindowManager.LayoutParams) mFloatingWidgetView.getLayoutParams();
-        final ValueAnimator mMoveEdgeAnimator = ValueAnimator.ofInt(currentX, goalPositionX);
-        mMoveEdgeAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final ValueAnimator animator = ValueAnimator.ofInt(currentX, goalPositionX);
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator animation) {
                 if (isExpanded) {
-                    mParams.x = (Integer) animation.getAnimatedValue();
-                    mWindowManager.updateViewLayout(mFloatingWidgetView, mParams);
+                    int x = clampKnobX((Integer) animation.getAnimatedValue());
+                    int y = clampKnobY(Math.round(knobContainer.getTranslationY()));
+                    setMovableKnobPosition(x, y);
+                    saveExpandedPosition(x, y);
                 } else {
-                    mMoveEdgeAnimator.cancel();
+                    animator.cancel();
                 }
             }
         });
-        mMoveEdgeAnimator.setDuration(Constants.MOVE_TO_EDGE_DURATION);
-        mMoveEdgeAnimator.setInterpolator(mMoveEdgeInterpolator);
-        mMoveEdgeAnimator.start();
-    }
-
-    private int getStatusBarHeight() {
-        return (int) Math.ceil(25 * context.getApplicationContext().getResources().getDisplayMetrics().density);
-    }
-
-    public void onConfigurationChanged(Configuration newConfig) {
-
-        if (mFloatingWidgetView != null) {
-            getWindowManagerDefaultDisplay();
-
-            WindowManager.LayoutParams layoutParams = (WindowManager.LayoutParams) mFloatingWidgetView.getLayoutParams();
-
-            if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                if (layoutParams.y + (mFloatingWidgetView.getHeight() + getStatusBarHeight()) > szWindow.y) {
-                    layoutParams.y = szWindow.y - (mFloatingWidgetView.getHeight() + getStatusBarHeight());
-                    mWindowManager.updateViewLayout(mFloatingWidgetView, layoutParams);
-                }
-                if (layoutParams.x != 0 && layoutParams.x < szWindow.x) resetPosition(szWindow.x);
-            } else if (newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
-                if (layoutParams.x > szWindow.x) resetPosition(szWindow.x);
-            }
-        }
+        animator.setDuration(Constants.MOVE_TO_EDGE_DURATION);
+        animator.setInterpolator(mMoveEdgeInterpolator);
+        animator.start();
     }
 
     private void getWindowManagerDefaultDisplay() {
         mWindowManager.getDefaultDisplay().getSize(szWindow);
     }
 
-    /* helper functions */
-
-    private void startTimer(int time) {
-        closeViewTimer = new CountDownTimer(time, 1000) {
-            public void onTick(long millisUntilFinished) { }
-
-            public void onFinish() {
-                closeExpandedView();
-            }
-        };
-        closeViewTimer.start();
+    private void setFixedKnobPosition() {
+        FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) knobContainer.getLayoutParams();
+        layoutParams.gravity = getDialogPosition();
+        int margin = dpToPx(18);
+        layoutParams.setMargins(margin, margin, margin, margin);
+        knobContainer.setLayoutParams(layoutParams);
+        knobContainer.setTranslationX(0f);
+        knobContainer.setTranslationY(0f);
     }
 
-    private void cancelTimer() {
-        if (closeViewTimer != null)
-            closeViewTimer.cancel();
+    private void setMovableKnobPosition(int x, int y) {
+        FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) knobContainer.getLayoutParams();
+        layoutParams.gravity = Gravity.TOP | Gravity.START;
+        layoutParams.setMargins(0, 0, 0, 0);
+        knobContainer.setLayoutParams(layoutParams);
+        knobContainer.setTranslationX(clampKnobX(x));
+        knobContainer.setTranslationY(clampKnobY(y));
     }
 
-    private int getDialogLayout() {
-        style = Integer.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_DIALOG_STYLE, "1")));
-        switch (style) {
-            case Constants.STYLE_DEFAULT:
-                return R.layout.floating_layout;
-            case Constants.STYLE_SLIM:
-                return R.layout.floating_layout_slim;
-            case Constants.STYLE_VERTICAL:
-                return R.layout.floating_layout_vertical;
-            case Constants.STYLE_P:
-                return R.layout.floating_layout_pstyle;
+    private void setDockedBottomRightPosition() {
+        FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) knobContainer.getLayoutParams();
+        layoutParams.gravity = Gravity.BOTTOM | Gravity.END;
+        layoutParams.setMargins(0, 0, 0, 0);
+        knobContainer.setLayoutParams(layoutParams);
+
+        int knobWidth = knobContainer.getWidth() > 0 ? knobContainer.getWidth() : getConfiguredKnobTotalSize();
+        int knobHeight = knobContainer.getHeight() > 0 ? knobContainer.getHeight() : getConfiguredKnobTotalSize() + dpToPx(14);
+        knobContainer.setTranslationX(Math.round(knobWidth * 0.28f));
+        knobContainer.setTranslationY(Math.round(knobHeight * 0.34f));
+    }
+
+    private void saveExpandedPosition(int x, int y) {
+        editor = PreferenceManager.getDefaultSharedPreferences(context).edit();
+        editor.putInt(Constants.PREF_KEY_LAST_POSITION_X_EXPANDED, clampKnobX(x));
+        editor.putInt(Constants.PREF_KEY_LAST_POSITION_Y_EXPANDED, clampKnobY(y));
+        editor.apply();
+    }
+
+    private int clampKnobX(int x) {
+        return Math.max(0, Math.min(x, getMaxKnobX()));
+    }
+
+    private int clampKnobY(int y) {
+        return Math.max(0, Math.min(y, getMaxKnobY()));
+    }
+
+    private int getMaxKnobX() {
+        int knobWidth = knobContainer != null && knobContainer.getWidth() > 0
+                ? knobContainer.getWidth()
+                : getConfiguredKnobTotalSize();
+        return Math.max(0, szWindow.x - knobWidth);
+    }
+
+    private int getMaxKnobY() {
+        int knobHeight = knobContainer != null && knobContainer.getHeight() > 0
+                ? knobContainer.getHeight()
+                : getConfiguredKnobTotalSize() + dpToPx(14);
+        return Math.max(0, szWindow.y - knobHeight - getStatusBarHeight());
+    }
+
+    private int getConfiguredKnobTotalSize() {
+        int knobSize = Integer.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_KNOB_SIZE, "232")));
+        return dpToPx(knobSize + 24);
+    }
+
+    private void startFullScreenGesture(MotionEvent event) {
+        startFullScreenGesture(event, THREE_FINGER_COUNT);
+    }
+
+    private void startFullScreenGesture(MotionEvent event, int pointerCount) {
+        fullScreenGesture = true;
+        fullScreenGestureHandled = false;
+        fullScreenVolumeGesture = false;
+        fullScreenSeekGesture = false;
+        fullScreenGesturePointerCount = pointerCount;
+        fullScreenGestureMaxMovement = 0f;
+        fullScreenGestureLastDeltaX = 0f;
+        fullScreenGestureLastDeltaY = 0f;
+        fullScreenGestureStartVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+        fullScreenSeekSteps = 0;
+        fullScreenActiveSeekKeyCode = 0;
+        fullScreenGestureStartTime = SystemClock.uptimeMillis();
+        fullScreenGestureStartX = getAverageX(event, pointerCount);
+        fullScreenGestureStartY = getAverageY(event, pointerCount);
+    }
+
+    private void handleFullScreenGestureMove(MotionEvent event) {
+        if ((fullScreenGestureHandled && !fullScreenVolumeGesture && !fullScreenSeekGesture)
+                || event.getPointerCount() < fullScreenGesturePointerCount) {
+            return;
         }
-        return R.layout.floating_layout;
+
+        float deltaX = getAverageX(event, fullScreenGesturePointerCount) - fullScreenGestureStartX;
+        float deltaY = getAverageY(event, fullScreenGesturePointerCount) - fullScreenGestureStartY;
+        float absX = Math.abs(deltaX);
+        float absY = Math.abs(deltaY);
+        fullScreenGestureLastDeltaX = deltaX;
+        fullScreenGestureLastDeltaY = deltaY;
+        fullScreenGestureMaxMovement = Math.max(fullScreenGestureMaxMovement, Math.max(absX, absY));
+        if (fullScreenGesturePointerCount >= FOUR_FINGER_COUNT) {
+            return;
+        }
+        if (!fullScreenVolumeGesture && Math.max(absX, absY) < fullScreenSwipeThreshold) {
+            return;
+        }
+
+        boolean holdDrag = SystemClock.uptimeMillis() - fullScreenGestureStartTime >= FULL_SCREEN_HOLD_DRAG_DELAY_MS;
+        if (!holdDrag) {
+            return;
+        }
+
+        if (absY > absX) {
+            updateVolumeFromThreeFingerDrag(deltaY);
+        } else {
+            updateSeekFromThreeFingerDrag(deltaX);
+        }
+    }
+
+    private void finishFullScreenGesture() {
+        if (fullScreenGesture && !fullScreenGestureHandled && fullScreenGestureMaxMovement <= fullScreenTapSlop) {
+            if (fullScreenGesturePointerCount >= FOUR_FINGER_COUNT
+                    && isGestureEnabled(Constants.PREF_GESTURE_FOUR_FINGER_HIDE)) {
+                closeExpandedView();
+            } else if (fullScreenGesturePointerCount == THREE_FINGER_COUNT
+                    && isGestureEnabled(Constants.PREF_GESTURE_THREE_FINGER_TAP)) {
+                dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+            }
+        } else if (fullScreenGesture && fullScreenGesturePointerCount == THREE_FINGER_COUNT && !fullScreenGestureHandled) {
+            handleQuickThreeFingerSwipe();
+        }
+        stopActiveSeekKey();
+        fullScreenGesture = false;
+        fullScreenGestureHandled = false;
+        fullScreenVolumeGesture = false;
+        fullScreenSeekGesture = false;
+        fullScreenGesturePointerCount = 0;
+        fullScreenGestureMaxMovement = 0f;
+        fullScreenGestureLastDeltaX = 0f;
+        fullScreenGestureLastDeltaY = 0f;
+        fullScreenSeekSteps = 0;
+        fullScreenActiveSeekKeyCode = 0;
+    }
+
+    private void handleQuickThreeFingerSwipe() {
+        float absX = Math.abs(fullScreenGestureLastDeltaX);
+        float absY = Math.abs(fullScreenGestureLastDeltaY);
+        if (Math.max(absX, absY) < fullScreenSwipeThreshold) {
+            return;
+        }
+
+        if (absY > absX) {
+            if (fullScreenGestureLastDeltaY < 0f && isGestureEnabled(Constants.PREF_GESTURE_VOLUME_UP)) {
+                adjustVolumeByStep(1);
+            } else if (fullScreenGestureLastDeltaY > 0f && isGestureEnabled(Constants.PREF_GESTURE_VOLUME_DOWN)) {
+                adjustVolumeByStep(-1);
+            }
+        } else if (fullScreenGestureLastDeltaX > 0f && isGestureEnabled(Constants.PREF_GESTURE_NEXT_TRACK)) {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT);
+        } else if (fullScreenGestureLastDeltaX < 0f && isGestureEnabled(Constants.PREF_GESTURE_PREVIOUS_TRACK)) {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+        }
+    }
+
+    private void updateVolumeFromThreeFingerDrag(float deltaY) {
+        int maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int volumeDelta = Math.round((-deltaY) / fullScreenVolumeStepDistance);
+        int nextVolume = Math.max(0, Math.min(maxVolume, fullScreenGestureStartVolume + volumeDelta));
+
+        if (nextVolume > fullScreenGestureStartVolume && !isGestureEnabled(Constants.PREF_GESTURE_VOLUME_UP)) {
+            nextVolume = fullScreenGestureStartVolume;
+        } else if (nextVolume < fullScreenGestureStartVolume && !isGestureEnabled(Constants.PREF_GESTURE_VOLUME_DOWN)) {
+            nextVolume = fullScreenGestureStartVolume;
+        }
+
+        fullScreenGestureHandled = true;
+        fullScreenVolumeGesture = true;
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVolume, AudioManager.FLAG_SHOW_UI);
+        if (nextVolume > 0) {
+            lastAudibleVolume = nextVolume;
+        }
+        volumeKnobView.setProgress(nextVolume);
+    }
+
+    private void updateSeekFromThreeFingerDrag(float deltaX) {
+        if (Math.abs(deltaX) < fullScreenSeekStartDistance) {
+            return;
+        }
+
+        boolean seekingForward = deltaX > 0f;
+        if (seekingForward && !isGestureEnabled(Constants.PREF_GESTURE_NEXT_TRACK)) {
+            return;
+        }
+        if (!seekingForward && !isGestureEnabled(Constants.PREF_GESTURE_PREVIOUS_TRACK)) {
+            return;
+        }
+
+        int direction = seekingForward ? 1 : -1;
+        int nextSteps = direction * (1 + (int) ((Math.abs(deltaX) - fullScreenSeekStartDistance) / fullScreenSeekStepDistance));
+        int stepDelta = nextSteps - fullScreenSeekSteps;
+        if (stepDelta == 0) {
+            return;
+        }
+
+        fullScreenGestureHandled = true;
+        fullScreenSeekGesture = true;
+
+        int holdKeyCode = seekingForward ? KeyEvent.KEYCODE_MEDIA_FAST_FORWARD : KeyEvent.KEYCODE_MEDIA_REWIND;
+        int stepKeyCode = seekingForward ? KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD : KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD;
+        if (!seekActiveMediaBy(stepDelta * SEEK_STEP_MS)) {
+            startActiveSeekKey(holdKeyCode);
+            for (int i = 0; i < Math.abs(stepDelta); i++) {
+                dispatchMediaKey(stepKeyCode);
+            }
+        }
+        fullScreenSeekSteps = nextSteps;
+    }
+
+    private float getAverageX(MotionEvent event) {
+        return getAverageX(event, THREE_FINGER_COUNT);
+    }
+
+    private float getAverageY(MotionEvent event) {
+        return getAverageY(event, THREE_FINGER_COUNT);
+    }
+
+    private float getAverageX(MotionEvent event, int pointerCount) {
+        int safePointerCount = Math.min(pointerCount, event.getPointerCount());
+        float total = 0f;
+        for (int i = 0; i < safePointerCount; i++) {
+            total += event.getX(i);
+        }
+        return total / safePointerCount;
+    }
+
+    private float getAverageY(MotionEvent event, int pointerCount) {
+        int safePointerCount = Math.min(pointerCount, event.getPointerCount());
+        float total = 0f;
+        for (int i = 0; i < safePointerCount; i++) {
+            total += event.getY(i);
+        }
+        return total / safePointerCount;
     }
 
     private int getDialogPosition() {
         int dialogPosition = Integer.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_DIALOG_POSTITION, "2")));
         switch (dialogPosition) {
             case Constants.DIALOG_POSITION_LEFT:
-                return Gravity.CENTER | Gravity.START;
+                return Gravity.CENTER_VERTICAL | Gravity.START;
             case Constants.DIALOG_POSITION_CENTER:
                 return Gravity.CENTER;
             case Constants.DIALOG_POSITION_RIGHT:
-                return Gravity.CENTER | Gravity.END;
+                return Gravity.CENTER_VERTICAL | Gravity.END;
+            case Constants.DIALOG_POSITION_TOP_LEFT:
+                return Gravity.TOP | Gravity.START;
+            case Constants.DIALOG_POSITION_TOP_CENTER:
+                return Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            case Constants.DIALOG_POSITION_TOP_RIGHT:
+                return Gravity.TOP | Gravity.END;
+            case Constants.DIALOG_POSITION_BOTTOM_LEFT:
+                return Gravity.BOTTOM | Gravity.START;
+            case Constants.DIALOG_POSITION_BOTTOM_CENTER:
+                return Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            case Constants.DIALOG_POSITION_BOTTOM_RIGHT:
+                return Gravity.BOTTOM | Gravity.END;
+            default:
+                return Gravity.BOTTOM | Gravity.END;
         }
-        return Gravity.CENTER;
     }
 
-    private int getDisplaySeekbarStream(int seekbarRotator) {
-        switch (seekbarRotator) {
-            case R.id.SeekBarRotatorRinger:
-                return AudioManager.STREAM_RING;
-            case R.id.SeekBarRotatorAlarm:
-                return AudioManager.STREAM_ALARM;
-            case R.id.SeekBarRotatorNotification:
-                return AudioManager.STREAM_NOTIFICATION;
-            case R.id.SeekBarRotatorVoiceCall:
-                return AudioManager.STREAM_VOICE_CALL;
-            case R.id.SeekBarRotatorMedia:
-                return AudioManager.STREAM_MUSIC;
-        }
-        return -1;
+    private int getStatusBarHeight() {
+        return (int) Math.ceil(25 * context.getApplicationContext().getResources().getDisplayMetrics().density);
     }
 
-    private String getCurrentRingerModeText() {
-        switch (audioManager.getRingerMode()) {
-            case AudioManager.RINGER_MODE_NORMAL:
-                return context.getApplicationContext().getResources().getString(R.string.mode_ring);
-            case AudioManager.RINGER_MODE_VIBRATE:
-                return context.getApplicationContext().getResources().getString(R.string.mode_vibrate);
-            case AudioManager.RINGER_MODE_SILENT:
-                return context.getApplicationContext().getResources().getString(R.string.mode_silent);
-        }
-        return "Error";
+    private int dpToPx(int dp) {
+        return Math.round(dp * context.getResources().getDisplayMetrics().density);
     }
 
-    private int getCurrentRingerModeDrawable() {
-        switch (audioManager.getRingerMode()) {
-            case AudioManager.RINGER_MODE_NORMAL:
-                return R.drawable.ic_volume_up_24dp;
-            case AudioManager.RINGER_MODE_VIBRATE:
-                return R.drawable.ic_vibration_24dp;
-            case AudioManager.RINGER_MODE_SILENT:
-                return R.drawable.ic_do_not_disturb_on_24dp;
-        }
-        return -1;
+    private void applyKnobSize() {
+        int knobSize = Integer.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_KNOB_SIZE, "232")));
+        CardView knobCard = mFloatingWidgetView.findViewById(R.id.knobCard);
+        knobCard.getLayoutParams().width = dpToPx(knobSize);
+        knobCard.getLayoutParams().height = dpToPx(knobSize);
+        knobCard.setRadius(dpToPx(knobSize) / 2f);
     }
 
-    private int setSeekbarImage(int seekbarRotator) {
-        switch (seekbarRotator) {
-            case R.id.SeekBarRotatorRinger:
-                return R.drawable.ic_ring_volume_24dp;
-            case R.id.SeekBarRotatorAlarm:
-                return R.drawable.ic_alarm_24dp;
-            case R.id.SeekBarRotatorNotification:
-                return R.drawable.ic_notifications_24dp;
-            case R.id.SeekBarRotatorVoiceCall:
-                return R.drawable.ic_call_24dp;
-            case R.id.SeekBarRotatorMedia:
-                return R.drawable.ic_music_note_24dp;
+    private void applyKnobOpacity() {
+        float knobOpacity = Float.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_KNOB_OPACITY, "1f")));
+        CardView knobCard = mFloatingWidgetView.findViewById(R.id.knobCard);
+        int cardColor = knobCard.getCardBackgroundColor().getDefaultColor();
+        knobCard.setCardBackgroundColor(Color.argb(
+                Math.round(knobOpacity * 255f),
+                Color.red(cardColor),
+                Color.green(cardColor),
+                Color.blue(cardColor)
+        ));
+
+        volumeKnobView = mFloatingWidgetView.findViewById(R.id.volumeKnob);
+        volumeKnobView.setBodyOpacity(knobOpacity);
+
+        ImageView buttonClose = mFloatingWidgetView.findViewById(R.id.buttonClose);
+        buttonClose.setAlpha(knobOpacity);
+    }
+
+    private void adjustVolumeByStep(int delta) {
+        int direction = delta > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
+        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI);
+
+        int currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+        if (currentVolume > 0) {
+            lastAudibleVolume = currentVolume;
         }
-        return -1;
+        volumeKnobView.setProgress(currentVolume);
+    }
+
+    private void dispatchMediaKey(int keyCode) {
+        long eventTime = SystemClock.uptimeMillis();
+        audioManager.dispatchMediaKeyEvent(new KeyEvent(eventTime, eventTime, KeyEvent.ACTION_DOWN, keyCode, 0));
+        audioManager.dispatchMediaKeyEvent(new KeyEvent(eventTime, eventTime, KeyEvent.ACTION_UP, keyCode, 0));
+    }
+
+    private void startActiveSeekKey(int keyCode) {
+        if (fullScreenActiveSeekKeyCode == keyCode) {
+            return;
+        }
+        stopActiveSeekKey();
+        long eventTime = SystemClock.uptimeMillis();
+        audioManager.dispatchMediaKeyEvent(new KeyEvent(eventTime, eventTime, KeyEvent.ACTION_DOWN, keyCode, 0));
+        fullScreenActiveSeekKeyCode = keyCode;
+    }
+
+    private void stopActiveSeekKey() {
+        if (fullScreenActiveSeekKeyCode == 0) {
+            return;
+        }
+        long eventTime = SystemClock.uptimeMillis();
+        audioManager.dispatchMediaKeyEvent(new KeyEvent(eventTime, eventTime, KeyEvent.ACTION_UP, fullScreenActiveSeekKeyCode, 0));
+        fullScreenActiveSeekKeyCode = 0;
+    }
+
+    private boolean seekActiveMediaBy(long deltaMs) {
+        try {
+            MediaSessionManager mediaSessionManager =
+                    (MediaSessionManager) context.getSystemService(Context.MEDIA_SESSION_SERVICE);
+            if (mediaSessionManager == null) {
+                return false;
+            }
+
+            ComponentName listener = new ComponentName(context, MediaSessionAccessService.class);
+            List<MediaController> controllers = mediaSessionManager.getActiveSessions(listener);
+            for (MediaController controller : controllers) {
+                PlaybackState playbackState = controller.getPlaybackState();
+                if (playbackState == null || (playbackState.getActions() & PlaybackState.ACTION_SEEK_TO) == 0) {
+                    continue;
+                }
+
+                long currentPosition = getCurrentPlaybackPosition(playbackState);
+                long targetPosition = Math.max(0L, currentPosition + deltaMs);
+                controller.getTransportControls().seekTo(targetPosition);
+                return true;
+            }
+        } catch (SecurityException ignored) {
+            return false;
+        }
+        return false;
+    }
+
+    private long getCurrentPlaybackPosition(PlaybackState playbackState) {
+        long position = Math.max(0L, playbackState.getPosition());
+        if (playbackState.getState() == PlaybackState.STATE_PLAYING) {
+            long elapsed = SystemClock.elapsedRealtime() - playbackState.getLastPositionUpdateTime();
+            position += Math.round(elapsed * playbackState.getPlaybackSpeed());
+        }
+        return Math.max(0L, position);
+    }
+
+    private boolean isGestureEnabled(String preferenceKey) {
+        return sharedPref == null || sharedPref.getBoolean(preferenceKey, true);
     }
 }

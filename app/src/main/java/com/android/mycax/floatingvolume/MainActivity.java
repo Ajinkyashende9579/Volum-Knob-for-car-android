@@ -1,9 +1,6 @@
 package com.android.mycax.floatingvolume;
 
 import android.annotation.SuppressLint;
-import android.annotation.TargetApi;
-import android.app.NotificationManager;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -24,7 +21,6 @@ import com.android.mycax.floatingvolume.utils.Constants;
 import java.util.Objects;
 
 import mehdi.sakout.fancybuttons.FancyButton;
-import mehdi.sakout.fancybuttons.Utils;
 
 @SuppressLint("ExportedPreferenceActivity")
 @SuppressWarnings("deprecation")
@@ -34,10 +30,10 @@ public class MainActivity extends AppCompatPreferenceActivity implements SwitchP
     private ListPreference dialogPosition;
     private ListPreference headOpacityPreference;
     private ListPreference floatingIconSizePref;
+    private ListPreference knobOpacityPreference;
+    private ListPreference knobSizePreference;
     private AppUtils utils;
-    private NotificationManager notificationManager;
     private SharedPreferences sharedPref;
-    private SwitchPreference ringerSwitch;
     private int theme;
 
     @Override
@@ -85,10 +81,14 @@ public class MainActivity extends AppCompatPreferenceActivity implements SwitchP
         disableFixedUI.setOnPreferenceChangeListener(this);
         Preference aboutPreference = findPreference(Constants.PREF_ABOUT_ME);
         aboutPreference.setOnPreferenceClickListener(this);
-        ringerSwitch = (SwitchPreference) findPreference(Constants.PREF_SHOW_MODE_SWITCH);
-        ringerSwitch.setOnPreferenceChangeListener(this);
+        Preference mediaSessionAccessPreference = findPreference(Constants.PREF_MEDIA_SESSION_ACCESS);
+        mediaSessionAccessPreference.setOnPreferenceClickListener(this);
         floatingIconSizePref = (ListPreference) findPreference(Constants.PREF_FLOATING_ICON_SIZE);
         floatingIconSizePref.setOnPreferenceChangeListener(this);
+        knobOpacityPreference = (ListPreference) findPreference(Constants.PREF_KNOB_OPACITY);
+        knobOpacityPreference.setOnPreferenceChangeListener(this);
+        knobSizePreference = (ListPreference) findPreference(Constants.PREF_KNOB_SIZE);
+        knobSizePreference.setOnPreferenceChangeListener(this);
     }
 
     private void initializeView() {
@@ -100,21 +100,24 @@ public class MainActivity extends AppCompatPreferenceActivity implements SwitchP
     public boolean onPreferenceChange(Preference preference, Object object) {
         switch (preference.getKey()) {
             case Constants.PREF_DISABLE_FIXED_UI:
-                dialogPosition.setEnabled(sharedPref.getBoolean(Constants.PREF_DISABLE_FIXED_UI, false));
-                break;
-            case Constants.PREF_THEME_VALUE:
-                utils.applyTheme(this);
-                break;
-            case Constants.PREF_FLOATING_ICON_SIZE:
-            case Constants.PREF_HEAD_OPACITY:
+                dialogPosition.setEnabled(!(Boolean) object);
                 if (utils.isServiceRunning(FloatingVolumeService.class)) {
                     utils.manageService(false);
                     utils.manageService(true);
                 }
                 break;
-            case Constants.PREF_SHOW_MODE_SWITCH:
-                if (Build.VERSION.SDK_INT > Build.VERSION_CODES.LOLLIPOP_MR1 && !ringerSwitch.isChecked()) {
-                    checkModeSwitchAvailable();
+            case Constants.PREF_THEME_VALUE:
+                utils.applyTheme(this);
+                break;
+            case Constants.PREF_DIALOG_POSTITION:
+            case Constants.PREF_FLOATING_ICON_SIZE:
+            case Constants.PREF_HEAD_OPACITY:
+            case Constants.PREF_KNOB_OPACITY:
+            case Constants.PREF_KNOB_SIZE:
+            case Constants.PREF_DOCK_KNOB_BOTTOM_RIGHT:
+                if (utils.isServiceRunning(FloatingVolumeService.class)) {
+                    utils.manageService(false);
+                    utils.manageService(true);
                 }
                 break;
             case Constants.PREF_INTERFACE_TYPE:
@@ -123,52 +126,29 @@ public class MainActivity extends AppCompatPreferenceActivity implements SwitchP
                     startActivityForResult(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS), 6);
                     floatingIconSizePref.setEnabled(false);
                     headOpacityPreference.setEnabled(false);
+                    knobOpacityPreference.setEnabled(false);
+                    knobSizePreference.setEnabled(false);
                 } else {
                     floatingIconSizePref.setEnabled(true);
                     headOpacityPreference.setEnabled(true);
+                    knobOpacityPreference.setEnabled(true);
+                    knobSizePreference.setEnabled(true);
                 }
         }
         return true;
     }
 
-    @TargetApi(Build.VERSION_CODES.M)
-    private void checkModeSwitchAvailable() {
-        if (!Objects.requireNonNull(notificationManager).isNotificationPolicyAccessGranted()) {
-            checkPermissions();
-        }
-    }
-
-    @TargetApi(Build.VERSION_CODES.M)
     private void checkPermissions() {
-        notificationManager = (NotificationManager) this.getSystemService(Context.NOTIFICATION_SERVICE);
         if (Settings.canDrawOverlays(this)) {
             initializeView();
-        } if (!Settings.canDrawOverlays(this)) {
+        }
+        if (!Settings.canDrawOverlays(this)) {
             Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName()));
             startActivityForResult(intent, Constants.OVERLAY_PERMISSION_REQUEST);
-        } if (!Objects.requireNonNull(notificationManager).isNotificationPolicyAccessGranted()) {
-            Intent intent = new Intent(
-                    android.provider.Settings
-                            .ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
-
-            startActivityForResult(intent, Constants.NOTIFICATION_POLICY_PERMISSION_REQUEST);
         }
-
-        /*Dexter.withActivity(this)
-                .withPermission(Manifest.permission.READ_PHONE_STATE)
-                .withListener(new PermissionListener() {
-                    @Override public void onPermissionGranted(PermissionGrantedResponse response) {/ ... /}
-                    @Override public void onPermissionDenied(PermissionDeniedResponse response) {
-                        Toast.makeText(getApplicationContext(), R.string.app_permission_denied, Toast.LENGTH_SHORT).show();
-                    }
-                    @Override public void onPermissionRationaleShouldBeShown(PermissionRequest permission, PermissionToken token) {
-                        token.continuePermissionRequest();
-                    }
-                }).check(); */
     }
 
-    @TargetApi(Build.VERSION_CODES.M)
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == Constants.OVERLAY_PERMISSION_REQUEST) {
@@ -176,11 +156,6 @@ public class MainActivity extends AppCompatPreferenceActivity implements SwitchP
                 initializeView();
             } else {
                 Toast.makeText(this, R.string.app_permission_denied, Toast.LENGTH_LONG).show();
-            }
-        } else if (requestCode == Constants.NOTIFICATION_POLICY_PERMISSION_REQUEST) {
-            if (!Objects.requireNonNull(notificationManager).isNotificationPolicyAccessGranted()) {
-                ringerSwitch.setChecked(false);
-                //permission not available
             }
         } else if (requestCode == Constants.THEME_PREFRENCES_REQUEST) {
             utils.applyTheme(this);
@@ -195,6 +170,9 @@ public class MainActivity extends AppCompatPreferenceActivity implements SwitchP
                 break;
             case Constants.PREF_CUSTOM_THEME:
                 startActivityForResult(new Intent(this, ThemeSettingsActivity.class), Constants.THEME_PREFRENCES_REQUEST);
+                break;
+            case Constants.PREF_MEDIA_SESSION_ACCESS:
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
                 break;
         }
         return false;

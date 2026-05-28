@@ -68,7 +68,8 @@ public class FloatingVolumeService extends Service implements FloatingViewListen
         final LayoutInflater inflater = LayoutInflater.from(this);
 
         iconView = (ImageView) inflater.inflate(R.layout.floating_head, null, false);
-        iconView.setImageDrawable(getDrawable(getFloatingIcon()));
+        iconView.setImageDrawable(getDrawable(R.drawable.ic_floating_knob));
+        applyFloatingIconScale();
         iconView.setAlpha(Float.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_HEAD_OPACITY, "1f"))));
         iconView.startAnimation(fab_open_0_to_1);
         iconView.setOnClickListener(new View.OnClickListener() {
@@ -94,7 +95,7 @@ public class FloatingVolumeService extends Service implements FloatingViewListen
                 notificationIntent, 0);
 
         Notification.Builder notificationBuilder = new Notification.Builder(this)
-                .setSmallIcon(R.drawable.ic_volume_up_white_24dp)
+                .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(getString(R.string.service_running_title))
                 .setContentIntent(pendingIntent);
 
@@ -175,21 +176,10 @@ public class FloatingVolumeService extends Service implements FloatingViewListen
         iconView.setVisibility(View.VISIBLE);
     }
 
-    private int getFloatingIcon() {
-        switch (Objects.requireNonNull(sharedPref.getString(Constants.PREF_FLOATING_ICON_SIZE, "54"))) {
-            case Constants.SIZE_24DP:
-                return R.drawable.ic_floating_head_24dp;
-            case Constants.SIZE_34DP:
-                return R.drawable.ic_floating_head_34dp;
-            case Constants.SIZE_44DP:
-                return R.drawable.ic_floating_head_44dp;
-            case Constants.SIZE_54DP:
-                return R.drawable.ic_floating_head_54dp;
-            case Constants.SIZE_64DP:
-                return R.drawable.ic_floating_head_64dp;
-            case Constants.SIZE_74DP:
-                return R.drawable.ic_floating_head_74dp;
-        }
-        return R.drawable.ic_floating_head_54dp;
+    private void applyFloatingIconScale() {
+        float size = Float.valueOf(Objects.requireNonNull(sharedPref.getString(Constants.PREF_FLOATING_ICON_SIZE, "54")));
+        float scale = size / 54f;
+        iconView.setScaleX(scale);
+        iconView.setScaleY(scale);
     }
 }

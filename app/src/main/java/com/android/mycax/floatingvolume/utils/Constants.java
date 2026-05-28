@@ -13,12 +13,22 @@ public interface Constants {
     String PREF_ITEMS_TO_SHOW = "items_to_show_in_dialog_pref";
     String PREF_ABOUT_ME = "pref_about_me";
     String PREF_HEAD_OPACITY = "pref_head_opacity";
+    String PREF_KNOB_OPACITY = "pref_knob_opacity";
     String PREF_SETTINGS_START_ON_BOOT = "pref_settings_start_on_boot";
     String PREF_DIALOG_POSTITION = "pref_dialog_postition";
     String PREF_SHOW_MODE_SWITCH = "pref_show_mode_switch";
     String PREF_DIALOG_TIMEOUT = "pref_dialog_timeout";
     String PREF_FLOATING_ICON_SIZE = "pref_floating_icon_size";
+    String PREF_KNOB_SIZE = "pref_knob_size";
+    String PREF_DOCK_KNOB_BOTTOM_RIGHT = "pref_dock_knob_bottom_right";
+    String PREF_MEDIA_SESSION_ACCESS = "pref_media_session_access";
     String PREF_INTERFACE_TYPE = "pref_interface_type";
+    String PREF_GESTURE_THREE_FINGER_TAP = "pref_gesture_three_finger_tap";
+    String PREF_GESTURE_VOLUME_UP = "pref_gesture_volume_up";
+    String PREF_GESTURE_VOLUME_DOWN = "pref_gesture_volume_down";
+    String PREF_GESTURE_NEXT_TRACK = "pref_gesture_next_track";
+    String PREF_GESTURE_PREVIOUS_TRACK = "pref_gesture_previous_track";
+    String PREF_GESTURE_FOUR_FINGER_HIDE = "pref_gesture_four_finger_hide";
     /* Spectrum */
     String PREF_SPECTRUM_COLOR_PRIMARY = "pref_spectrum_color_primary";
     String PREF_SPECTRUM_COLOR_ACCENT = "pref_spectrum_color_accent";
@@ -66,6 +76,12 @@ public interface Constants {
     int DIALOG_POSITION_LEFT = 1;
     int DIALOG_POSITION_CENTER = 2;
     int DIALOG_POSITION_RIGHT = 3;
+    int DIALOG_POSITION_TOP_LEFT = 4;
+    int DIALOG_POSITION_TOP_CENTER = 5;
+    int DIALOG_POSITION_TOP_RIGHT = 6;
+    int DIALOG_POSITION_BOTTOM_LEFT = 7;
+    int DIALOG_POSITION_BOTTOM_CENTER = 8;
+    int DIALOG_POSITION_BOTTOM_RIGHT = 9;
     long MOVE_TO_EDGE_DURATION = 500L;
     float MOVE_TO_EDGE_OVERSHOOT_TENSION = 1.25f;
 }

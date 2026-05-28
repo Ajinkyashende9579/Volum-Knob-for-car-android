@@ -27,7 +27,7 @@
         fancy:fb_defaultColor="?attr/colorAccent"
         fancy:fb_focusColor="@color/colorGrey"
         fancy:fb_iconPosition="left"
-        fancy:fb_iconResource="@drawable/ic_done_white_24dp"
+        fancy:fb_iconResource="@android:drawable/ic_media_play"
         fancy:fb_radius="30dp"
         fancy:fb_text="@string/start_service" />
 
@@ -49,7 +49,7 @@
         fancy:fb_defaultColor="?attr/colorAccent"
         fancy:fb_focusColor="@color/colorGrey"
         fancy:fb_iconPosition="left"
-        fancy:fb_iconResource="@drawable/ic_close_white_24dp"
+        fancy:fb_iconResource="@android:drawable/ic_menu_close_clear_cancel"
         fancy:fb_radius="30dp"
         fancy:fb_text="@string/stop_service" />
 

@@ -49,11 +49,23 @@
         <item>Left</item>
         <item>Centre</item>
         <item>Right</item>
+        <item>Top left</item>
+        <item>Top centre</item>
+        <item>Top right</item>
+        <item>Bottom left</item>
+        <item>Bottom centre</item>
+        <item>Bottom right</item>
     </string-array>
     <string-array name="dialog_fixed_position_values">
         <item>1</item>
         <item>2</item>
         <item>3</item>
+        <item>4</item>
+        <item>5</item>
+        <item>6</item>
+        <item>7</item>
+        <item>8</item>
+        <item>9</item>
     </string-array>
 
     <string-array name="dialog_timeout_entries">
@@ -90,6 +102,17 @@
         <item>74</item>
     </string-array>
 
+    <string-array name="knob_size_entries">
+        <item>Standard</item>
+        <item>Large</item>
+        <item>Extra large</item>
+    </string-array>
+    <string-array name="knob_size_values">
+        <item>232</item>
+        <item>280</item>
+        <item>328</item>
+    </string-array>
+
     <string-array name="interface_type_entries">
         <item>Floating Interface</item>
         <item>Volume Rocker Interface</item>
@@ -113,6 +136,29 @@
     </string-array>
     <string-array name="head_opacity_values">
         <item>0.1f</item>
+        <item>0.2f</item>
+        <item>0.3f</item>
+        <item>0.4f</item>
+        <item>0.5f</item>
+        <item>0.6f</item>
+        <item>0.7f</item>
+        <item>0.8f</item>
+        <item>0.9f</item>
+        <item>1f</item>
+    </string-array>
+
+    <string-array name="knob_opacity_entries">
+        <item>20%</item>
+        <item>30%</item>
+        <item>40%</item>
+        <item>50%</item>
+        <item>60%</item>
+        <item>70%</item>
+        <item>80%</item>
+        <item>90%</item>
+        <item>100%</item>
+    </string-array>
+    <string-array name="knob_opacity_values">
         <item>0.2f</item>
         <item>0.3f</item>
         <item>0.4f</item>
